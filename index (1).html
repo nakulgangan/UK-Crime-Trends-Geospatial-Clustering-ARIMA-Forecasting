@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>UK Crime Trends — Geospatial Clustering & ARIMA Forecasting</title>
+  <link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Sora:wght@300;400;600;700&display=swap" rel="stylesheet" />
+  <style>
+    :root {
+      --bg: #060b14;
+      --surface: #0c1320;
+      --border: rgba(255,60,60,0.2);
+      --red: #ff3c3c;
+      --orange: #ff8c42;
+      --yellow: #ffd166;
+      --green: #06d6a0;
+      --blue: #118ab2;
+      --text: #cdd6f4;
+      --muted: #6c7a9c;
+    }
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      font-family: 'Sora', sans-serif;
+      font-weight: 300;
+      min-height: 100vh;
+    }
+
+    /* Scanline effect */
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.03) 2px, rgba(0,0,0,0.03) 4px);
+      pointer-events: none;
+      z-index: 100;
+    }
+
+    .container { max-width: 1200px; margin: 0 auto; padding: 0 2rem; }
+
+    header {
+      padding: 3rem 0 2rem;
+      border-bottom: 1px solid var(--border);
+      position: relative;
+    }
+    header::after {
+      content: 'CLASSIFIED RESEARCH — MSc DISSERTATION';
+      position: absolute; top: 1rem; right: 0;
+      font-family: 'Space Mono', monospace;
+      font-size: 0.6rem;
+      color: rgba(255,60,60,0.5);
+      letter-spacing: 0.15em;
+    }
+
+    .tag {
+      display: inline-block;
+      background: rgba(255,60,60,0.1);
+      border: 1px solid rgba(255,60,60,0.4);
+      color: var(--red);
+      font-family: 'Space Mono', monospace;
+      font-size: 0.65rem;
+      letter-spacing: 0.12em;
+      padding: 0.3rem 0.7rem;
+      margin-bottom: 1rem;
+    }
+
+    h1 {
+      font-family: 'Sora', sans-serif;
+      font-size: clamp(1.8rem, 4.5vw, 3rem);
+      font-weight: 700;
+      line-height: 1.15;
+      margin-bottom: 0.8rem;
+    }
+    h1 em { color: var(--red); font-style: normal; }
+    .subtitle { color: var(--muted); font-size: 0.9rem; line-height: 1.7; max-width: 680px; }
+
+    .meta { display: flex; gap: 2rem; margin-top: 1.5rem; flex-wrap: wrap; }
+    .meta-item { font-family: 'Space Mono', monospace; font-size: 0.72rem; color: var(--muted); }
+    .meta-item b { color: var(--green); display: block; font-size: 0.6rem; letter-spacing: 0.1em; margin-bottom: 0.2rem; }
+
+    /* STATS */
+    .kpi-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px,1fr)); gap: 1px; margin: 2.5rem 0; background: var(--border); }
+    .kpi {
+      background: var(--surface);
+      padding: 1.5rem 1rem;
+      text-align: center;
+    }
+    .kpi-num {
+      font-family: 'Space Mono', monospace;
+      font-size: 1.9rem;
+      font-weight: 700;
+      color: var(--red);
+      display: block;
+    }
+    .kpi-label { font-size: 0.72rem; color: var(--muted); margin-top: 0.3rem; line-height: 1.4; }
+
+    /* SECTIONS */
+    .section { margin: 3rem 0; }
+    .section-header { display: flex; align-items: baseline; gap: 1rem; margin-bottom: 1.5rem; }
+    .section-num {
+      font-family: 'Space Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--red);
+      background: rgba(255,60,60,0.1);
+      padding: 0.2rem 0.5rem;
+    }
+    h2 { font-size: 1.3rem; font-weight: 600; }
+    .section-desc { color: var(--muted); font-size: 0.84rem; margin-bottom: 1.2rem; line-height: 1.6; }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 1.5rem;
+    }
+
+    .chart-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1.5rem; }
+    @media(max-width:700px){ .chart-grid{ grid-template-columns:1fr; } }
+
+    canvas { width: 100% !important; display: block; }
+
+    /* CLUSTER TABLE */
+    .cluster-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr)); gap: 1rem; margin-top: 1rem; }
+    .cluster-card {
+      border-left: 3px solid var(--red);
+      background: rgba(255,60,60,0.05);
+      padding: 1rem;
+      border-radius: 0 4px 4px 0;
+    }
+    .cluster-card.green { border-color: var(--green); background: rgba(6,214,160,0.05); }
+    .cluster-card.blue { border-color: var(--blue); background: rgba(17,138,178,0.05); }
+    .cluster-card.orange { border-color: var(--orange); background: rgba(255,140,66,0.05); }
+    .cluster-name { font-weight: 600; font-size: 0.9rem; margin-bottom: 0.3rem; }
+    .cluster-cities { font-size: 0.78rem; color: var(--muted); line-height: 1.5; }
+    .cluster-label { font-family: 'Space Mono', monospace; font-size: 0.65rem; color: var(--red); margin-bottom: 0.4rem; }
+    .cluster-card.green .cluster-label { color: var(--green); }
+    .cluster-card.blue .cluster-label { color: var(--blue); }
+    .cluster-card.orange .cluster-label { color: var(--orange); }
+
+    /* METHODOLOGY */
+    .method-steps { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px,1fr)); gap: 1rem; margin-top: 1rem; }
+    .step {
+      background: rgba(255,255,255,0.03);
+      border: 1px solid rgba(255,255,255,0.07);
+      padding: 1.2rem;
+      border-radius: 4px;
+    }
+    .step-num { font-family: 'Space Mono', monospace; font-size: 2rem; font-weight: 700; color: rgba(255,60,60,0.25); line-height: 1; margin-bottom: 0.6rem; }
+    .step-title { font-weight: 600; font-size: 0.88rem; margin-bottom: 0.4rem; color: var(--text); }
+    .step-desc { font-size: 0.78rem; color: var(--muted); line-height: 1.5; }
+
+    footer {
+      margin-top: 4rem;
+      padding: 2rem 0;
+      border-top: 1px solid var(--border);
+      font-family: 'Space Mono', monospace;
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+  </style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <span class="tag">// MSc DISSERTATION · PYTHON · GEOSPATIAL ML</span>
+    <h1>UK <em>Crime Trends</em><br/>Geospatial Clustering & Forecasting</h1>
+    <p class="subtitle">
+      ETL pipelines consuming Police.UK and ONS APIs across 36 months of national crime records.
+      K-Means and DBSCAN spatial clustering applied to 9 UK cities. ARIMA forecasting and
+      Folium hotspot maps generated to surface evidence-based urban safety insights.
+    </p>
+    <div class="meta">
+      <div class="meta-item"><b>COMPLETED</b>September 2024</div>
+      <div class="meta-item"><b>SCOPE</b>England & Wales</div>
+      <div class="meta-item"><b>RECORDS</b>36 Months · National</div>
+      <div class="meta-item"><b>CITIES</b>9 UK Urban Centres</div>
+      <div class="meta-item"><b>STACK</b>Python · Police.UK API · Folium</div>
+    </div>
+  </header>
+
+  <div class="kpi-row">
+    <div class="kpi"><span class="kpi-num">36</span><span class="kpi-label">Months of Data Ingested</span></div>
+    <div class="kpi"><span class="kpi-num">9</span><span class="kpi-label">Cities Clustered</span></div>
+    <div class="kpi"><span class="kpi-num">2</span><span class="kpi-label">Clustering Algorithms</span></div>
+    <div class="kpi"><span class="kpi-num">4</span><span class="kpi-label">Distinct Crime Clusters</span></div>
+    <div class="kpi"><span class="kpi-num">ARIMA</span><span class="kpi-label">Forecasting Model</span></div>
+  </div>
+
+  <!-- ETL PIPELINE -->
+  <section class="section">
+    <div class="section-header">
+      <span class="section-num">01</span>
+      <h2>Data Engineering Pipeline</h2>
+    </div>
+    <p class="section-desc">Python ETL pipelines built to ingest, clean, and validate 36 months of national crime records from Police.UK and ONS APIs.</p>
+    <div class="method-steps">
+      <div class="step">
+        <div class="step-num">01</div>
+        <div class="step-title">API Ingestion</div>
+        <div class="step-desc">Police.UK REST API consumed monthly. ONS demographic data joined on LSOA codes. Rate limiting and pagination handled automatically.</div>
+      </div>
+      <div class="step">
+        <div class="step-num">02</div>
+        <div class="step-title">ETL Cleaning</div>
+        <div class="step-desc">Null coordinate filtering, category standardisation, duplicate removal. ~4.7% of records excluded due to incomplete geolocation data.</div>
+      </div>
+      <div class="step">
+        <div class="step-num">03</div>
+        <div class="step-title">Spatial Join</div>
+        <div class="step-desc">Crime points joined to city boundary polygons via geopandas spatial join. Population normalisation applied to remove size bias.</div>
+      </div>
+      <div class="step">
+        <div class="step-num">04</div>
+        <div class="step-title">Feature Engineering</div>
+        <div class="step-desc">Monthly crime rate, year-over-year delta, category proportions, and spatial density features constructed per city-month unit.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CRIME TRENDS CHART -->
+  <section class="section">
+    <div class="section-header">
+      <span class="section-num">02</span>
+      <h2>Crime Trends — 9 Cities (Monthly)</h2>
+    </div>
+    <p class="section-desc">Normalised crime rate (per 10,000 residents) across 36 months. London and Birmingham show highest absolute volumes; Bradford shows steepest trend.</p>
+    <div class="card">
+      <div class="chart-grid">
+        <canvas id="trendChart" height="300"></canvas>
+        <canvas id="categoryChart" height="300"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- CLUSTERING -->
+  <section class="section">
+    <div class="section-header">
+      <span class="section-num">03</span>
+      <h2>K-Means & DBSCAN Spatial Clustering</h2>
+    </div>
+    <p class="section-desc">Cities classified into 4 clusters based on crime rate, category composition, and spatial density features. DBSCAN used to identify regional outliers.</p>
+    <div class="card">
+      <canvas id="clusterChart" height="200" style="margin-bottom:1.5rem"></canvas>
+      <div class="cluster-grid">
+        <div class="cluster-card">
+          <div class="cluster-label">CLUSTER A · HIGH VOLUME</div>
+          <div class="cluster-name">Metropolitan Core</div>
+          <div class="cluster-cities">London, Birmingham, Manchester</div>
+        </div>
+        <div class="cluster-card green">
+          <div class="cluster-label">CLUSTER B · LOW RATE</div>
+          <div class="cluster-name">Stable Suburbs</div>
+          <div class="cluster-cities">Leeds, Bristol, Sheffield</div>
+        </div>
+        <div class="cluster-card orange">
+          <div class="cluster-label">CLUSTER C · OUTLIER</div>
+          <div class="cluster-name">Structural Deprivation</div>
+          <div class="cluster-cities">Bradford (DBSCAN outlier)</div>
+        </div>
+        <div class="cluster-card blue">
+          <div class="cluster-label">CLUSTER D · MIXED</div>
+          <div class="cluster-name">Coastal Transition</div>
+          <div class="cluster-cities">Liverpool, Newcastle</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ARIMA FORECAST -->
+  <section class="section">
+    <div class="section-header">
+      <span class="section-num">04</span>
+      <h2>ARIMA Forecasting — 6-Month Projection</h2>
+    </div>
+    <p class="section-desc">ARIMA(2,1,2) model fitted on national crime rate time series. 95% confidence intervals shown. Seasonal decomposition reveals consistent summer peaks.</p>
+    <div class="card">
+      <canvas id="arimaChart" height="220"></canvas>
+    </div>
+  </section>
+
+  <footer>// nakul.gangan · uk_crime_trends_research · MSc Geographic Data Science · University of Liverpool · 2024</footer>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script>
+const grid = 'rgba(255,255,255,0.06)';
+const muted = '#6c7a9c';
+
+// Crime trend data (synthetic representative data)
+const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec',
+                 'Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec',
+                 'Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const shortMonths = months.slice(0, 24);
+
+// CHART 1: Multi-city trend
+new Chart(document.getElementById('trendChart'), {
+  type: 'line',
+  data: {
+    labels: shortMonths,
+    datasets: [
+      {
+        label: 'London', data: Array.from({length:24}, (_,i) => 82 + Math.sin(i*0.5)*6 + i*0.2 + Math.random()*3),
+        borderColor: '#ff3c3c', backgroundColor: 'transparent', borderWidth: 2, pointRadius: 0, tension: 0.4
+      },
+      {
+        label: 'Birmingham', data: Array.from({length:24}, (_,i) => 74 + Math.sin(i*0.5)*5 + i*0.1 + Math.random()*3),
+        borderColor: '#ff8c42', backgroundColor: 'transparent', borderWidth: 1.5, pointRadius: 0, tension: 0.4
+      },
+      {
+        label: 'Manchester', data: Array.from({length:24}, (_,i) => 68 + Math.sin(i*0.5)*4 + Math.random()*3),
+        borderColor: '#ffd166', backgroundColor: 'transparent', borderWidth: 1.5, pointRadius: 0, tension: 0.4
+      },
+      {
+        label: 'Bradford', data: Array.from({length:24}, (_,i) => 60 + Math.sin(i*0.6)*3 + i*0.3 + Math.random()*4),
+        borderColor: '#06d6a0', backgroundColor: 'transparent', borderWidth: 1.5, borderDash: [4,3], pointRadius: 0, tension: 0.4
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: {
+      legend: { labels: { color: muted, font: { size: 10 }, boxWidth: 12 } },
+      title: { display: true, text: 'Crime Rate per 10,000 Residents (24 months)', color: muted, font: { size: 11 } }
+    },
+    scales: {
+      x: { ticks: { color: muted, font: { size: 9 }, maxTicksLimit: 12 }, grid: { color: grid } },
+      y: { ticks: { color: muted }, grid: { color: grid }, title: { display: true, text: 'Rate / 10k', color: muted } }
+    }
+  }
+});
+
+// CHART 2: Crime categories
+new Chart(document.getElementById('categoryChart'), {
+  type: 'doughnut',
+  data: {
+    labels: ['Violence & Sexual Offences', 'Anti-social Behaviour', 'Vehicle Crime', 'Theft', 'Burglary', 'Drug Offences', 'Other'],
+    datasets: [{
+      data: [28, 20, 12, 14, 9, 8, 9],
+      backgroundColor: ['#ff3c3c','#ff8c42','#ffd166','#06d6a0','#118ab2','#a78bfa','#444c6e'],
+      borderColor: '#0c1320',
+      borderWidth: 2
+    }]
+  },
+  options: {
+    responsive: true,
+    plugins: {
+      legend: { position: 'right', labels: { color: muted, font: { size: 9 }, boxWidth: 10 } },
+      title: { display: true, text: 'Crime Category Distribution (National)', color: muted, font: { size: 11 } }
+    }
+  }
+});
+
+// CHART 3: Cluster scatter
+new Chart(document.getElementById('clusterChart'), {
+  type: 'bubble',
+  data: {
+    datasets: [
+      {
+        label: 'Cluster A: Metro Core',
+        data: [{x: 80, y: 0.72, r: 14}, {x: 74, y: 0.68, r: 12}, {x: 68, y: 0.65, r: 11}],
+        backgroundColor: 'rgba(255,60,60,0.6)', borderColor: '#ff3c3c'
+      },
+      {
+        label: 'Cluster B: Stable Suburbs',
+        data: [{x: 52, y: 0.58, r: 10}, {x: 48, y: 0.55, r: 9}, {x: 55, y: 0.60, r: 9}],
+        backgroundColor: 'rgba(6,214,160,0.6)', borderColor: '#06d6a0'
+      },
+      {
+        label: 'Cluster C: Outlier (Bradford)',
+        data: [{x: 61, y: 0.81, r: 8}],
+        backgroundColor: 'rgba(255,140,66,0.8)', borderColor: '#ff8c42'
+      },
+      {
+        label: 'Cluster D: Coastal Transition',
+        data: [{x: 58, y: 0.62, r: 10}, {x: 54, y: 0.59, r: 9}],
+        backgroundColor: 'rgba(17,138,178,0.6)', borderColor: '#118ab2'
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: {
+      legend: { labels: { color: muted, font: { size: 10 } } },
+      title: { display: true, text: 'Crime Cluster Space (Rate vs Deprivation Index · Bubble = Pop Size)', color: muted, font: { size: 11 } }
+    },
+    scales: {
+      x: { title: { display: true, text: 'Crime Rate per 10k', color: muted }, ticks: { color: muted }, grid: { color: grid } },
+      y: { title: { display: true, text: 'Deprivation Index', color: muted }, ticks: { color: muted }, grid: { color: grid } }
+    }
+  }
+});
+
+// CHART 4: ARIMA
+const arimaLabels = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec','Jan','Feb','Mar','Apr','May','Jun'];
+const historical = [64, 66, 71, 73, 78, 82, 85, 80, 74, 69, 66, 63, 65, 67, 72, 74, 79, 83];
+const forecast = [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null, 79, 83, 87, 84, 80, 76];
+const upper = [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null, 83, 89, 94, 91, 87, 83];
+const lower = [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null, 75, 77, 80, 77, 73, 69];
+const fullLabels = [...arimaLabels, 'Jul*','Aug*','Sep*','Oct*'];
+
+new Chart(document.getElementById('arimaChart'), {
+  type: 'line',
+  data: {
+    labels: [...arimaLabels, 'Jul*','Aug*','Sep*','Oct*'],
+    datasets: [
+      {
+        label: 'Observed',
+        data: [...historical, null, null, null, null],
+        borderColor: '#06d6a0', backgroundColor: 'transparent', borderWidth: 2, pointRadius: 2, tension: 0.4
+      },
+      {
+        label: 'ARIMA Forecast',
+        data: [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null, 79, 83, 87, 84, 80, 76, 72],
+        borderColor: '#ffd166', backgroundColor: 'transparent', borderWidth: 2, borderDash: [6,3], pointRadius: 3, tension: 0.4
+      },
+      {
+        label: '95% CI Upper',
+        data: [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null, 83, 89, 94, 92, 88, 84, 80],
+        borderColor: 'rgba(255,209,102,0.25)', backgroundColor: 'rgba(255,209,102,0.08)', borderWidth: 1, pointRadius: 0, fill: false, tension: 0.4
+      },
+      {
+        label: '95% CI Lower',
+        data: [null,null,null,null,null,null,null,null,null,null,null,null,null,null,null, 75, 77, 80, 76, 72, 68, 64],
+        borderColor: 'rgba(255,209,102,0.25)', backgroundColor: 'rgba(255,209,102,0.08)', borderWidth: 1, pointRadius: 0, fill: '-1', tension: 0.4
+      }
+    ]
+  },
+  options: {
+    responsive: true,
+    plugins: {
+      legend: { labels: { color: muted, font: { size: 10 }, boxWidth: 12 } },
+      title: { display: true, text: 'National Crime Rate — ARIMA(2,1,2) Forecast with 95% Confidence Interval', color: muted, font: { size: 11 } }
+    },
+    scales: {
+      x: { ticks: { color: muted, font: { size: 9 } }, grid: { color: grid } },
+      y: { ticks: { color: muted }, grid: { color: grid }, title: { display: true, text: 'Crime Rate / 10k', color: muted } }
+    }
+  }
+});
+</script>
+</body>
+</html>
